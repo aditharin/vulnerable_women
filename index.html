@@ -8,15 +8,13 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- Leaflet CSS & JS -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-
-  <!-- PapaParse untuk membaca data_kabkota.csv -->
-  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
-
-  <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Leaflet CSS (cdnjs dengan cadangan jsdelivr) -->
+  <link
+    id="leaflet-css"
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+    onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css';"
+  />
 
   <style>
     body {
@@ -33,7 +31,7 @@
       z-index: 1;
     }
     .legend-box {
-      background: rgba(255, 255, 255, 0.95);
+      background: rgba(255, 255, 255, 0.96);
       padding: 10px 12px;
       border-radius: 8px;
       box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
@@ -111,8 +109,8 @@
 
   <!-- Status Banner -->
   <div id="statusBar" class="bg-blue-50 border-b border-blue-200 text-blue-900 text-xs px-4 py-2">
-    <div class="max-w-[1440px] mx-auto flex items-center justify-between">
-      <span id="statusText">Memuat dataset kabupaten/kota dan batas peta Indonesia...</span>
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+      <span id="statusText">Menyiapkan komponen dashboard dan membaca dataset kabupaten/kota...</span>
       <span id="mapMatchBadge" class="font-semibold text-blue-800"></span>
     </div>
   </div>
@@ -182,7 +180,7 @@
           <h2 class="text-base font-bold text-slate-900">15 Kabupaten/Kota Tertinggi</h2>
           <p id="chartSubtitle" class="text-xs text-slate-500">Peringkat berdasarkan indikator aktif</p>
         </div>
-        <div class="relative flex-1 min-h-[460px]">
+        <div id="chartWrapper" class="relative flex-1 min-h-[460px]">
           <canvas id="topBarChart"></canvas>
         </div>
       </div>
@@ -218,9 +216,96 @@
     </section>
   </main>
 
+  <!-- Opsional: muat data.js jika tersedia di repositori -->
+  <script src="data.js" onerror="window.__NO_DATA_JS=true;"></script>
+
   <script>
     // =========================================================================
-    // 1. KONFIGURASI LABEL INDIKATOR & PENGECUALIAN KOLOM (SAMPEL & PCA DIHAPUS)
+    // 0. PEMUAT SKRIP EKSTERNAL DENGAN MULTI-CDN FALLBACK
+    // =========================================================================
+    function loadScriptWithFallback(urls) {
+      return new Promise((resolve, reject) => {
+        let index = 0;
+        function tryNext() {
+          if (index >= urls.length) {
+            reject(new Error('Gagal memuat pustaka dari semua CDN: ' + urls.join(', ')));
+            return;
+          }
+          const script = document.createElement('script');
+          script.src = urls[index];
+          script.async = true;
+          script.onload = () => resolve(urls[index]);
+          script.onerror = () => {
+            index++;
+            tryNext();
+          };
+          document.head.appendChild(script);
+        }
+        tryNext();
+      });
+    }
+
+    // =========================================================================
+    // 1. PARSER CSV MANDIRI (MENDUKUNG PEMISAH KOMA ',' MAUPUN TITIK KOMA ';')
+    // =========================================================================
+    function parseCSVText(text) {
+      const cleanText = text.replace(/^\uFEFF/, '').trim();
+      if (!cleanText) return [];
+
+      const lines = cleanText.split(/\r?\n/);
+      const headerLine = lines[0];
+      const commaCount = (headerLine.match(/,/g) || []).length;
+      const semiCount = (headerLine.match(/;/g) || []).length;
+      const delimiter = semiCount > commaCount ? ';' : ',';
+
+      function splitCSVLine(line) {
+        const result = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              current += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === delimiter && !inQuotes) {
+            result.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        result.push(current.trim());
+        return result;
+      }
+
+      const headers = splitCSVLine(headerLine);
+      const rows = [];
+
+      for (let r = 1; r < lines.length; r++) {
+        if (!lines[r].trim()) continue;
+        const cols = splitCSVLine(lines[r]);
+        const obj = {};
+        headers.forEach((h, idx) => {
+          let val = cols[idx] !== undefined ? cols[idx] : '';
+          if (val !== '' && !/^0\d+$/.test(val)) {
+            const num = Number(val.replace(',', '.'));
+            if (!isNaN(num) && isFinite(num)) {
+              val = num;
+            }
+          }
+          obj[h] = val;
+        });
+        rows.push(obj);
+      }
+      return rows;
+    }
+
+    // =========================================================================
+    // 2. KONFIGURASI LABEL INDIKATOR & PENGECUALIAN KOLOM (SAMPEL & PCA DIHAPUS)
     // =========================================================================
     const EXCLUDED_REGEX = /(sample|sampel|pca|pc1|pc2|unweighted)/i;
 
@@ -257,83 +342,6 @@
     };
 
     const GEO_JSON_URLS = [
+      'mapIndonesia514tp.geojson',
       'https://raw.githubusercontent.com/quarcs-lab/indonesia514/main/maps/mapIndonesia514tp.geojson',
-      'https://raw.githubusercontent.com/dmxsan/indonesia-admin-boundaries/main/processed-data/districts-simplified.geojson'
-    ];
-
-    // State global
-    let rawRows = [];
-    let geoJsonData = null;
-    let availableIndicators = [];
-    let currentIndicator = '';
-    let currentProvince = 'ALL';
-    let searchQuery = '';
-    let sortCol = '';
-    let sortAsc = false;
-
-    let mapInstance = null;
-    let geoJsonLayer = null;
-    let legendControl = null;
-    let barChartInstance = null;
-
-    // =========================================================================
-    // 2. UTILITAS PEMBERSIHAN & NORMALISASI DATA
-    // =========================================================================
-    function normalizeCode(val) {
-      if (val === null || val === undefined) return '';
-      const digits = String(val).replace(/\D/g, '');
-      return digits.length >= 4 ? digits.slice(0, 4) : digits.padStart(4, '0');
-    }
-
-    function normalizeRegionName(name) {
-      if (!name) return '';
-      return String(name)
-        .toUpperCase()
-        .replace(/^KABUPATEN\s+/i, 'KAB. ')
-        .replace(/^KAB\s+/i, 'KAB. ')
-        .replace(/[^A-Z0-9.\s]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-    }
-
-    function detectKey(sampleObj, candidates) {
-      const keys = Object.keys(sampleObj || {});
-      for (const cand of candidates) {
-        const found = keys.find(k => k.toLowerCase() === cand.toLowerCase());
-        if (found) return found;
-      }
-      return null;
-    }
-
-    function sanitizeRows(rows) {
-      if (!Array.isArray(rows) || rows.length === 0) return [];
-      const sample = rows[0];
-      const codeKey = detectKey(sample, ['kode_kab', 'kd_kab', 'kab_code', 'districtID', 'id_kab', 'kode', 'bps_code']);
-      const kabKey = detectKey(sample, ['nama_kab', 'kabkota', 'kab_kota', 'district', 'nama_kabkota', 'wilayah']);
-      const provKey = detectKey(sample, ['nama_prov', 'provinsi', 'prov', 'province']);
-
-      return rows
-        .map(row => {
-          const clean = {};
-          Object.keys(row).forEach(k => {
-            // Hapus kolom jumlah sampel dan hasil PCA secara ketat
-            if (EXCLUDED_REGEX.test(k)) return;
-            clean[k] = row[k];
-          });
-          clean._code = codeKey ? normalizeCode(row[codeKey]) : '';
-          clean._kab = kabKey ? String(row[kabKey] || '').trim() : '';
-          clean._kabNorm = normalizeRegionName(clean._kab);
-          clean._prov = provKey ? String(row[provKey] || '').trim() : 'Lainnya';
-          return clean;
-        })
-        .filter(r => r._kab !== '' || r._code !== '');
-    }
-
-    function extractIndicators(rows) {
-      if (!rows.length) return [];
-      const ignoreKeys = new Set([
-        '_code', '_kab', '_kabNorm', '_prov',
-        'kode_kab', 'kd_kab', 'kab_code', 'districtID', 'id_kab', 'kode', 'bps_code',
-        'kode_prov', 'kd_prov', 'prov_code', 'provinceID',
-        'nama_kab', 'kabkota', 'kab_kota', 'district', 'nama_kabkota', 'wilayah',
-        'nama_prov', 'provinsi', 'prov', 'province',
+      '
