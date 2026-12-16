@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Indeks Kerentanan & Ketenagakerjaan Perempuan Indonesia (514 Kab/Kota)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    #map { height: 540px; width: 100%; border-radius: 0.75rem; z-index: 1; background: #e2e8f0; }
+    .leaflet-tooltip {
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+    }
+    .leaflet-tooltip-left:before { border-left-color: rgba(15, 23, 42, 0.95); }
+    .leaflet-tooltip-right:before { border-right-color: rgba(15, 23, 42, 0.95); }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .page-transition { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="shield-alert" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Peta Kerentanan & Ketenagakerjaan Perempuan</h1>
+          <p class="text-xs text-slate-500">Analisis Spasial 514 Kabupaten/Kota di Indonesia</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="nav-home-btn" onclick="showHomePage()" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5 transition">
+          <i data-lucide="map" class="w-4 h-4"></i>
+          <span>Beranda Peta & Peringkat</span>
+        </button>
+        <button id="nav-detail-btn" onclick="showDetailPage(selectedDistrictId || 9705)" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 border border-transparent flex items-center gap-1.5 transition">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>Profil Wilayah</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Loading Banner -->
+  <div id="loading-banner" class="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-800 flex items-center justify-center gap-2">
+    <svg class="animate-spin h-4 w-4 text-amber-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+    </svg>
+    <span>Memuat batas wilayah GeoJSON (514 Kabupaten/Kota) dan dataset CSV...</span>
+  </div>
+
+  <!-- ==================== PAGE 1: HOME DASHBOARD ==================== -->
+  <main id="page-home" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 page-transition">
+
+    <!-- Top KPI Summary Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">Cakupan Wilayah</p>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1">514 <span class="text-xs font-normal text-slate-500">Kab/Kota</span></p>
+          <p class="text-[11px] text-slate-500 mt-1">38 Provinsi di Indonesia</p>
+        </div>
+        <div class="p-2.5 rounded-lg bg-slate-100 text-slate-700">
+          <i data-lucide="globe-2" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-start justify-between cursor-pointer hover:border-rose-300 transition" onclick="showDetailPage(top1Region.id_kabkot)">
+        <div>
+          <p class="text-xs font-medium text-rose-600">Kerentanan Tertinggi (#1)</p>
+          <p id="kpi-top-name" class="text-base font-bold text-slate-900 mt-1 truncate max-w-[180px]">KAB MAMBERAMO TENGAH</p>
+          <p id="kpi-top-score" class="text-xs text-slate-600 mt-1">Z-Score Index: <span class="font-bold text-rose-700">+2.33</span></p>
+        </div>
+        <div class="p-2.5 rounded-lg bg-rose-50 text-rose-600">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">Komponen Z-Score Index</p>
+          <p class="text-lg font-extrabold text-slate-900 mt-1">5 Indikator Utama</p>
+          <p class="text-[11px] text-slate-500 mt-1">Miskin, Kriminal, Kekerasan, Disabilitas, Pend. Rendah</p>
+        </div>
+        <div class="p-2.5 rounded-lg bg-indigo-50 text-indigo-600">
+          <i data-lucide="layers" class="w-5 h-5"></i>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-start justify-between">
+        <div>
+          <p class="text-xs font-medium text-slate-500">Rata-rata TPAK Perempuan</p>
+          <p id="kpi-avg-tpak" class="text-2xl font-extrabold text-emerald-700 mt-1">58.48%</p>
+          <p class="text-[11px] text-slate-500 mt-1">Klik wilayah pada peta/tabel untuk detail</p>
+        </div>
+        <div class="p-2.5 rounded-lg bg-emerald-50 text-emerald-600">
+          <i data-lucide="briefcase" class="w-5 h-5"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Interactive Map + Ranking Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Left: 2D Interactive Map (7 cols) -->
+      <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="map-pin" class="w-4 h-4 text-rose-600"></i>
+              Peta Interaktif Z-Score Indeks Kerentanan Perempuan
+            </h2>
+            <p class="text-xs text-slate-500">Arahkan kursor untuk ringkasan, klik Kabupaten/Kota untuk membuka halaman detail</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="province-filter" onchange="applyFilters()" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-rose-500">
+              <option value="ALL">Semua Provinsi (38)</option>
+            </select>
+            <button onclick="resetMapZoom()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium" title="Reset Tampilan Peta">
+              Reset Peta
+            </button>
+          </div>
+        </div>
+
+        <div class="relative flex-1">
+          <div id="map"></div>
+          <!-- Floating Legend -->
+          <div class="absolute bottom-4 left-4 z-[400] bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg p-3 shadow-md text-xs">
+            <p class="font-bold text-slate-800 mb-1.5">Tingkat Kerentanan (Z-Score Index)</p>
+            <div class="space-y-1">
+              <div class="flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:#7f1d1d"></span><span>Sangat Tinggi (&ge; +1.00)</span></div>
+              <div class="flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:#dc2626"></span><span>Tinggi (+0.40 s.d. +0.99)</span></div>
+              <div class="flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:#f97316"></span><span>Sedang-Tinggi (0.00 s.d. +0.39)</span></div>
+              <div class="flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:#facc15"></span><span>Sedang-Rendah (-0.40 s.d. -0.01)</span></div>
+              <div class="flex items-center gap-2"><span class="w-3.5 h-3.5 rounded-sm inline-block" style="background:#10b981"></span><span>Rendah (&lt; -0.40)</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Z-Score Ranking Table (5 cols) -->
+      <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="list-ordered" class="w-4 h-4 text-rose-600"></i>
+              Peringkat Kerentanan Wilayah
+            </h2>
+            <p class="text-xs text-slate-500">Diurutkan berdasarkan Z-Score Index tertinggi ke terendah</p>
+          </div>
+        </div>
+
+        <!-- Search & Sort Controls -->
+        <div class="flex gap-2 mb-3">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+            <input id="search-input" type="text" oninput="applyFilters()" placeholder="Cari kabupaten/kota atau provinsi..." class="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500" />
+          </div>
+          <select id="sort-order" onchange="applyFilters()" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-700">
+            <option value="desc">Tertinggi (#1 - #514)</option>
+            <option value="asc">Terendah (#514 - #1)</option>
+          </select>
+        </div>
+
+        <!-- Table Container -->
+        <div class="overflow-y-auto custom-scroll flex-1 max-h-[455px] border border-slate-200 rounded-lg">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
+              <tr>
+                <th class="py-2.5 px-3 w-14">Rank</th>
+                <th class="py-2.5 px-2">Kabupaten / Kota</th>
+                <th class="py-2.5 px-3 text-right">Z-Score</th>
+                <th class="py-2.5 px-2 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="ranking-tbody" class="divide-y divide-slate-100 text-xs">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
+          <span id="table-count-label">Menampilkan 514 wilayah</span>
+          <span>Klik baris untuk detail indikator</span>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ==================== PAGE 2: DISTRICT DETAIL DASHBOARD ==================== -->
+  <main id="page-detail" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 page-transition">
+
+    <!-- Back Bar & Quick Switcher -->
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button onclick="showHomePage()" class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-sm">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span>Kembali ke Peta Utama</span>
+        </button>
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="detail-rank-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">Peringkat #1 dari 514</span>
+            <span id="detail-prov-badge" class="text-xs font-semibold text-slate-500 uppercase tracking-wide">PROVINSI</span>
+          </div>
+          <h2 id="detail-title" class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">NAMA KABUPATEN/KOTA</h2>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <label for="detail-region-select" class="text-xs font-medium text-slate-500">Ganti Wilayah:</label>
+        <select id="detail-region-select" onchange="showDetailPage(parseInt(this.value))" class="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white text-slate-800 font-medium max-w-[240px]">
+        </select>
+      </div>
+    </div>
+
+    <!-- Z-Score Overview Banner -->
+    <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-rose-950 text-white rounded-xl p-5 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <p class="text-xs uppercase tracking-wider text-rose-300 font-bold">Indeks Komposit Kerentanan Perempuan</p>
+        <div class="flex items-baseline gap-3">
+          <span id="detail-zscore" class="text-3xl sm:text-4xl font-extrabold">+2.33</span>
+          <span id="detail-category-pill" class="px-2.5 py-1 rounded-md text-xs font-bold bg-rose-600 text-white">Kerentanan Sangat Tinggi</span>
+        </div>
+        <p class="text-xs text-slate-300 max-w-2xl">
+          Rata-rata terstandarisasi (Z-Score) dari 5 dimensi utama: kemiskinan perempuan, korban kriminalitas, prevalensi kekerasan oleh pasangan, disabilitas berat, dan pendidikan rendah perempuan.
+        </p>
+      </div>
+      <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-lg p-3.5 min-w-[220px]">
+        <p class="text-[11px] text-slate-300">Populasi Perempuan Usia 15+</p>
+        <p id="detail-pop15" class="text-xl font-bold text-white mt-0.5">-</p>
+        <p class="text-[11px] text-slate-300 mt-1">Angkatan Kerja: <span id="detail-lf" class="font-semibold text-white">-</span></p>
+      </div>
+    </div>
+
+    <!-- Section A: 5 Core Vulnerability Indicators (Visual Cards with Relevant Symbols) -->
+    <div>
+      <h3 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+        <i data-lucide="shield-alert" class="w-5 h-5 text-rose-600"></i>
+        <span>Data Dasar 5 Dimensi Kerentanan Perempuan</span>
+      </h3>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <!-- 1. Tingkat Kemiskinan -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <i data-lucide="wallet" class="w-5 h-5"></i>
+              </span>
+              <span id="z-badge-miskin" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">Z: 0.00</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-600">Tingkat Kemiskinan Perempuan</p>
+            <p id="val-miskin" class="text-2xl font-extrabold text-slate-900 mt-1">0.00%</p>
+          </div>
+          <div class="mt-3">
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div id="bar-miskin" class="bg-amber-500 h-2 rounded-full" style="width: 0%"></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1.5">Rata-rata Nasional: <span class="font-semibold">10.83%</span></p>
+          </div>
+        </div>
+
+        <!-- 2. Korban Kriminalitas -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center">
+                <i data-lucide="siren" class="w-5 h-5"></i>
+              </span>
+              <span id="z-badge-kriminal" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">Z: 0.00</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-600">Korban Kriminalitas Perempuan</p>
+            <p id="val-kriminal" class="text-2xl font-extrabold text-slate-900 mt-1">0.00%</p>
+          </div>
+          <div class="mt-3">
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div id="bar-kriminal" class="bg-red-600 h-2 rounded-full" style="width: 0%"></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1.5">Rata-rata Nasional: <span class="font-semibold">0.44%</span></p>
+          </div>
+        </div>
+
+        <!-- 3. Prevalensi Kekerasan Seksual & Fisik oleh Pasangan -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                <i data-lucide="heart-crack" class="w-5 h-5"></i>
+              </span>
+              <span id="z-badge-kekerasan" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">Z: 0.00</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-600">Prevalensi Kekerasan Pasangan</p>
+            <p id="val-kekerasan" class="text-2xl font-extrabold text-slate-900 mt-1">0.00%</p>
+          </div>
+          <div class="mt-3">
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div id="bar-kekerasan" class="bg-rose-600 h-2 rounded-full" style="width: 0%"></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1.5">Rata-rata Nasional: <span class="font-semibold">13.36%</span></p>
+          </div>
+        </div>
+
+        <!-- 4. Severe Disability -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                <i data-lucide="accessibility" class="w-5 h-5"></i>
+              </span>
+              <span id="z-badge-disabilitas" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">Z: 0.00</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-600">Disabilitas Berat (Severe Disability)</p>
+            <p id="val-disabilitas" class="text-2xl font-extrabold text-slate-900 mt-1">0.00%</p>
+          </div>
+          <div class="mt-3">
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div id="bar-disabilitas" class="bg-purple-600 h-2 rounded-full" style="width: 0%"></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1.5">Rata-rata Nasional: <span class="font-semibold">2.57%</span></p>
+          </div>
+        </div>
+
+        <!-- 5. Low Education Perempuan -->
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                <i data-lucide="graduation-cap" class="w-5 h-5"></i>
+              </span>
+              <span id="z-badge-pendidikan" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">Z: 0.00</span>
+            </div>
+            <p class="text-xs font-semibold text-slate-600">Pendidikan Rendah (&le; SD)</p>
+            <p id="val-pendidikan" class="text-2xl font-extrabold text-slate-900 mt-1">0.00%</p>
+          </div>
+          <div class="mt-3">
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+              <div id="bar-pendidikan" class="bg-blue-600 h-2 rounded-full" style="width: 0%"></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-1.5">Rata-rata Nasional: <span class="font-semibold">35.28%</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section B: Employment Indicators (TPAK Perempuan, TPT Perempuan, Sektor Penyerap Tenaga Kerja Terbanyak) -->
+    <div>
+      <h3 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+        <i data-lucide="briefcase" class="w-5 h-5 text-emerald-600"></i>
+        <span>Indikator Ketenagakerjaan Perempuan</span>
+      </h3>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- TPAK & TPT Cards (5 cols) -->
+        <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+          <!-- TPAK Perempuan -->
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <i data-lucide="user-check" class="w-7 h-7"></i>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center justify-between">
+                <p class="text-xs font-bold uppercase tracking-wide text-emerald-700">TPAK Perempuan</p>
+                <span class="text-[11px] text-slate-500">Nas: 58.48%</span>
+              </div>
+              <p id="val-tpak" class="text-3xl font-extrabold text-slate-900 mt-0.5">0.00%</p>
+              <p class="text-xs text-slate-500 mt-1">Tingkat Partisipasi Angkatan Kerja Perempuan (15+ Thn)</p>
+            </div>
+          </div>
+
+          <!-- TPT Perempuan -->
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex items-center gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
+              <i data-lucide="user-x" class="w-7 h-7"></i>
+            </div>
+            <div class="flex-1">
+              <div class="flex items-center justify-between">
+                <p class="text-xs font-bold uppercase tracking-wide text-orange-700">TPT Perempuan</p>
+                <span class="text-[11px] text-slate-500">Nas: 4.42%</span>
+              </div>
+              <p id="val-tpt" class="text-3xl font-extrabold text-slate-900 mt-0.5">0.00%</p>
+              <p class="text-xs text-slate-500 mt-1">Tingkat Pengangguran Terbuka Perempuan</p>
+            </div>
+          </div>
+
+          <!-- Tambahan Karakteristik Pekerjaan -->
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm grid grid-cols-2 gap-3">
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <div class="flex items-center gap-1.5 text-slate-600 text-xs font-semibold">
+                <i data-lucide="store" class="w-4 h-4 text-teal-600"></i>
+                <span>Sektor Informal</span>
+              </div>
+              <p id="val-informal" class="text-lg font-extrabold text-slate-900 mt-1">0.00%</p>
+            </div>
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <div class="flex items-center gap-1.5 text-slate-600 text-xs font-semibold">
+                <i data-lucide="home" class="w-4 h-4 text-indigo-600"></i>
+                <span>KRT Perempuan</span>
+              </div>
+              <p id="val-fhh" class="text-lg font-extrabold text-slate-900 mt-1">0.00%</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sektor Penyerap Tenaga Kerja Terbanyak (7 cols) -->
+        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
+              <div class="flex items-center gap-3.5">
+                <div id="top-sector-icon-box" class="w-14 h-14 rounded-2xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                  <i data-lucide="sprout" class="w-7 h-7"></i>
+                </div>
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded">Sektor Penyerap Tenaga Kerja Terbanyak (KBLI)</span>
+                  <h4 id="val-top-sector-name" class="text-lg font-extrabold text-slate-900 mt-1">-</h4>
+                  <p id="val-top-sector-macro" class="text-xs text-slate-500">Kategori Utama: -</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p id="val-top-sector-pct" class="text-3xl font-extrabold text-teal-700">0.00%</p>
+                <p class="text-[11px] text-slate-500">dari perempuan bekerja</p>
+              </div>
+            </div>
+
+            <!-- Distribusi 3 Sektor Makro & Top 5 Sektor KBLI -->
+            <div class="mt-4 space-y-4">
+              <div>
+                <p class="text-xs font-bold text-slate-700 mb-2">Struktur Lapangan Usaha Utama (3 Sektor Makro)</p>
+                <div class="grid grid-cols-3 gap-2.5 text-xs">
+                  <div class="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                    <div class="flex items-center gap-1.5 font-semibold text-emerald-800">
+                      <i data-lucide="wheat" class="w-3.5 h-3.5"></i>
+                      <span>Pertanian</span>
+                    </div>
+                    <p id="val-sec-agri" class="text-base font-extrabold text-slate-900 mt-1">0%</p>
+                  </div>
+                  <div class="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200">
+                    <div class="flex items-center gap-1.5 font-semibold text-blue-800">
+                      <i data-lucide="factory" class="w-3.5 h-3.5"></i>
+                      <span>Industri & Konstr.</span>
+                    </div>
+                    <p id="val-sec-ind" class="text-base font-extrabold text-slate-900 mt-1">0%</p>
+                  </div>
+                  <div class="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200">
+                    <div class="flex items-center gap-1.5 font-semibold text-indigo-800">
+                      <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+                      <span>Jasa & Perdag.</span>
+                    </div>
+                    <p id="val-sec-serv" class="text-base font-extrabold text-slate-900 mt-1">0%</p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <p class="text-xs font-bold text-slate-700 mb-2">5 Sektor KBLI Penyerap Tenaga Kerja Perempuan Tertinggi</p>
+                <div id="top-sectors-bars" class="space-y-2.5">
+                  <!-- Populated by JS -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+      <span>Dashboard Indikator Kerentanan & Ketenagakerjaan Perempuan (514 Kabupaten/Kota)</span>
+      <span>Peta Dasar: CartoDB Positron / OpenStreetMap (Tanpa API Key)</span>
+    </div>
+  </footer>
+
+  <!-- Load Data Script -->
+  <script src="./data.js"></script>
+  <script>
+    let allData = [];
+    let dataById = {};
+    let geojsonLayer = null;
+    let map = null;
+    let selectedDistrictId = 9705;
+    let top1Region = null;
+
+    const KBLI_MAP = [
+      { key: 'pct_fem_sec_a', label: 'Pertanian, Kehutanan & Perikanan', icon: 'wheat' },
+      { key: 'pct_fem_sec_b', label: 'Pertambangan & Penggalian', icon: 'pickaxe' },
+      { key: 'pct_fem_sec_c', label: 'Industri Pengolahan', icon: 'factory' },
+      { key: 'pct_fem_sec_d', label: 'Pengadaan Listrik & Gas', icon: 'zap' },
+      { key: 'pct_fem_sec_e', label: 'Pengelolaan Air & Limbah', icon: 'droplets' },
+      { key: 'pct_fem_sec_f', label: 'Konstruksi', icon: 'hard-hat' },
+      { key: 'pct_fem_sec_g', label: 'Perdagangan Besar & Eceran', icon: 'shopping-bag' },
+      { key: 'pct_fem_sec_h', label: 'Pengangkutan & Pergudangan', icon: 'truck' },
+      { key: 'pct_fem_sec_i', label: 'Penyediaan Akomodasi & Makan Minum', icon: 'utensils' },
+      { key: 'pct_fem_sec_j', label: 'Informasi & Komunikasi', icon: 'wifi' },
+      { key: 'pct_fem_sec_k', label: 'Aktivitas Keuangan & Asuransi', icon: 'landmark' },
+      { key: 'pct_fem_sec_l', label: 'Real Estat', icon: 'building-2' },
+      { key: 'pct_fem_sec_mn', label: 'Jasa Profesional & Perusahaan', icon: 'briefcase' },
+      { key: 'pct_fem_sec_o', label: 'Administrasi Pemerintahan & Jamsos', icon: 'shield' },
+      { key: 'pct_fem_sec_p', label: 'Pendidikan', icon: 'book-open' },
+      { key: 'pct_fem_sec_q', label: 'Aktivitas Kesehatan & Sosial', icon: 'stethoscope' },
+      { key: 'pct_fem_sec_rstu', label: 'Jasa Lainnya', icon: 'sparkles' }
+    ];
+
+    function getZColor(z) {
+      if (z === null || z === undefined || isNaN(z)) return '#cbd5e1';
+      if (z >= 1.0) return '#7f1d1d';
+      if (z >= 0.4) return '#dc2626';
+      if (z >= 0.0) return '#f97316';
+      if (z >= -0.4) return '#facc15';
+      return '#10b981';
+    }
+
+    function getZLabel(z) {
+      if (z >= 1.0) return { text: 'Sangat Tinggi', badgeClass: 'bg-red-900 text-white' };
+      if (z >= 0.4) return { text: 'Tinggi', badgeClass: 'bg-red-600 text-white' };
+      if (z >= 0.0) return { text: 'Sedang-Tinggi', badgeClass: 'bg-orange-500 text-white' };
+      if (z >= -0.4) return { text: 'Sedang-Rendah', badgeClass: 'bg-yellow-400 text-slate-900' };
+      return { text: 'Rendah', badgeClass: 'bg-emerald-600 text-white' };
+    }
+
+    function formatZ(val) {
+      const num = Number(val || 0);
+      return (num >= 0 ? '+' : '') + num.toFixed(2);
+    }
+
+    function initMap() {
+      map = L.map('map', {
+        center: [-2.4, 118.0],
+        zoom: 5,
+        minZoom: 4,
+        maxZoom: 12
+      });
+
+      // CartoDB Positron (Clean, reliable, NO API key required)
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(map);
+    }
+
+    function resetMapZoom() {
+      if (map) map.setView([-2.4, 118.0], 5);
+    }
+
+    function styleFeature(feature) {
+      const id = Number(feature.properties.districtID);
+      const row = dataById[id];
+      const z = row ? row.z_score_index : null;
+      const provFilter = document.getElementById('province-filter').value;
+      const isDimmed = provFilter !== 'ALL' && row && row.nama_prov !== provFilter;
+
+      return {
+        fillColor: getZColor(z),
+        weight: isDimmed ? 0.4 : 0.9,
+        opacity: 1,
+        color: isDimmed ? '#cbd5e1' : '#ffffff',
+        fillOpacity: isDimmed ? 0.15 : 0.85
+      };
+    }
+
+    function onEachFeature(feature, layer) {
+      const id = Number(feature.properties.districtID);
+      const row = dataById[id];
+      if (!row) return;
+
+      const tooltipHtml = `
+        <div class="text-xs space-y-1">
+          <div class="font-bold text-rose-300">Peringkat #${row.rank_z} dari 514</div>
+          <div class="font-extrabold text-sm text-white">${row.nama_kab}</div>
+          <div class="text-slate-300 text-[11px]">${row.nama_prov}</div>
+          <div class="pt-1 border-t border-slate-700 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px]">
+            <span>Z-Score Index:</span><span class="font-bold text-right text-amber-300">${formatZ(row.z_score_index)}</span>
+            <span>Kemiskinan:</span><span class="font-semibold text-right">${Number(row.Pct_Miskin).toFixed(2)}%</span>
+            <span>Kekerasan Psgn:</span><span class="font-semibold text-right">${Number(row.vio_couple_prev).toFixed(1)}%</span>
+            <span>Pend. Rendah:</span><span class="font-semibold text-right">${Number(row.pct_fem_low_educ).toFixed(1)}%</span>
+          </div>
+          <div class="text-[10px] text-emerald-300 pt-1 italic">Klik wilayah untuk lihat detail lengkap &rarr;</div>
+        </div>
+      `;
+      layer.bindTooltip(tooltipHtml, { sticky: true });
+
+      layer.on({
+        mouseover: function(e) {
+          const l = e.target;
+          l.setStyle({ weight: 2.2, color: '#0f172a', fillOpacity: 0.95 });
+          if (!L.Browser.ie && !L.Browser.opera && !L.Browser.edge) {
+            l.bringToFront();
+          }
+        },
+        mouseout: function(e) {
+          if (geojsonLayer) geojsonLayer.resetStyle(e.target);
+        },
+        click: function() {
+          showDetailPage(id);
+        }
+      });
+    }
+
+    function populateFilters() {
+      const provSet = new Set(allData.map(d => d.nama_prov));
+      const provSelect = document.getElementById('province-filter');
+      Array.from(provSet).sort().forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p;
+        opt.textContent = p;
+        provSelect.appendChild(opt);
+      });
+
+      const detailSelect = document.getElementById('detail-region-select');
+      const sortedAlpha = [...allData].sort((a, b) => a.nama_kab.localeCompare(b.nama_kab));
+      sortedAlpha.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id_kabkot;
+        opt.textContent = `${d.nama_kab} (#${d.rank_z})`;
+        detailSelect.appendChild(opt);
+      });
+    }
+
+    function applyFilters() {
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+      const provFilter = document.getElementById('province-filter').value;
+      const sortOrder = document.getElementById('sort-order').value;
+
+      let filtered = allData.filter(d => {
+        const matchProv = provFilter === 'ALL' || d.nama_prov === provFilter;
+        const matchText = !query || d.nama_kab.toLowerCase().includes(query) || d.nama_prov.toLowerCase().includes(query);
+        return matchProv && matchText;
+      });
+
+      filtered.sort((a, b) => sortOrder === 'desc' ? a.rank_z - b.rank_z : b.rank_z - a.rank_z);
+
+      renderRankingTable(filtered);
+      if (geojsonLayer) {
+        geojsonLayer.setStyle(styleFeature);
+        if (provFilter !== 'ALL') {
+          const matchingLayers = [];
+          geojsonLayer.eachLayer(l => {
+            const row = dataById[Number(l.feature.properties.districtID)];
+            if (row && row.nama_prov === provFilter) matchingLayers.push(l);
+          });
+          if (matchingLayers.length > 0) {
+            const group = L.featureGroup(matchingLayers);
+            map.fitBounds(group.getBounds(), { padding: [20, 20] });
+          }
+        }
+      }
+    }
+
+    function renderRankingTable(rows) {
+      const tbody = document.getElementById('ranking-tbody');
+      tbody.innerHTML = '';
+      document.getElementById('table-count-label').textContent = `Menampilkan ${rows.length} dari 514 wilayah`;
+
+      rows.forEach(row => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-rose-50/70 cursor-pointer transition';
+        tr.onclick = () => showDetailPage(row.id_kabkot);
+
+        const zInfo = getZLabel(row.z_score_index);
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-extrabold text-slate-700">#${row.rank_z}</td>
+          <td class="py-2.5 px-2">
+            <div class="font-bold text-slate-900">${row.nama_kab}</div>
+            <div class="text-[11px] text-slate-500">${row.nama_prov}</div>
+          </td>
+          <td class="py-2.5 px-3 text-right">
+            <span class="px-2 py-0.5 rounded text-[11px] font-bold ${zInfo.badgeClass}">${formatZ(row.z_score_index)}</span>
+          </td>
+          <td class="py-2.5 px-2 text-center">
+            <button class="text-rose-600 hover:text-rose-800 font-semibold text-[11px] underline">Detail</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function showHomePage() {
+      document.getElementById('page-home').classList.remove('hidden');
+      document.getElementById('page-detail').classList.add('hidden');
+
+      document.getElementById('nav-home-btn').className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5 transition';
+      document.getElementById('nav-detail-btn').className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 border border-transparent flex items-center gap-1.5 transition';
+
+      if (map) {
+        setTimeout(() => map.invalidateSize(), 100);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function showDetailPage(id) {
+      const row = dataById[Number(id)];
+      if (!row) return;
+      selectedDistrictId = Number(id);
+
+      document.getElementById('page-home').classList.add('hidden');
+      document.getElementById('page-detail').classList.remove('hidden');
+
+      document.getElementById('nav-detail-btn').className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5 transition';
+      document.getElementById('nav-home-btn').className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 border border-transparent flex items-center gap-1.5 transition';
+
+      document.getElementById('detail-region-select').value = row.id_kabkot;
+      document.getElementById('detail-rank-badge').textContent = `Peringkat #${row.rank_z} dari 514 Kab/Kota`;
+      document.getElementById('detail-prov-badge').textContent = row.nama_prov;
+      document.getElementById('detail-title').textContent = row.nama_kab;
+
+      const zInfo = getZLabel(row.z_score_index);
+      document.getElementById('detail-zscore').textContent = formatZ(row.z_score_index);
+      const catPill = document.getElementById('detail-category-pill');
+      catPill.textContent = `Kerentanan ${zInfo.text}`;
+      catPill.className = `px-2.5 py-1 rounded-md text-xs font-bold ${zInfo.badgeClass}`;
+
+      document.getElementById('detail-pop15').textContent = Number(row.tot_women15).toLocaleString('id-ID') + ' Jiwa';
+      document.getElementById('detail-lf').textContent = Number(row.tot_fem_lf).toLocaleString('id-ID') + ' Jiwa';
+
+      // 5 Vulnerability Indicators
+      document.getElementById('val-miskin').textContent = Number(row.Pct_Miskin).toFixed(2) + '%';
+      document.getElementById('z-badge-miskin').textContent = 'Z: ' + formatZ(row.z_miskin);
+      document.getElementById('bar-miskin').style.width = Math.min(100, (row.Pct_Miskin / 65) * 100) + '%';
+
+      document.getElementById('val-kriminal').textContent = Number(row.Pct_Korban_Kejahatan).toFixed(2) + '%';
+      document.getElementById('z-badge-kriminal').textContent = 'Z: ' + formatZ(row.z_kriminal);
+      document.getElementById('bar-kriminal').style.width = Math.min(100, (row.Pct_Korban_Kejahatan / 3) * 100) + '%';
+
+      document.getElementById('val-kekerasan').textContent = Number(row.vio_couple_prev).toFixed(2) + '%';
+      document.getElementById('z-badge-kekerasan').textContent = 'Z: ' + formatZ(row.z_kekerasan);
+      document.getElementById('bar-kekerasan').style.width = Math.min(100, (row.vio_couple_prev / 50) * 100) + '%';
+
+      document.getElementById('val-disabilitas').textContent = Number(row.pct_fem_disab_severe).toFixed(2) + '%';
+      document.getElementById('z-badge-disabilitas').textContent = 'Z: ' + formatZ(row.z_disabilitas);
+      document.getElementById('bar-disabilitas').style.width = Math.min(100, (row.pct_fem_disab_severe / 8) * 100) + '%';
+
+      document.getElementById('val-pendidikan').textContent = Number(row.pct_fem_low_educ).toFixed(2) + '%';
+      document.getElementById('z-badge-pendidikan').textContent = 'Z: ' + formatZ(row.z_pend_rendah);
+      document.getElementById('bar-pendidikan').style.width = Math.min(100, row.pct_fem_low_educ) + '%';
+
+      // Employment Indicators
+      document.getElementById('val-tpak').textContent = Number(row.wlfpr).toFixed(2) + '%';
+      document.getElementById('val-tpt').textContent = Number(row.w_unemp_rate).toFixed(2) + '%';
+      document.getElementById('val-informal').textContent = Number(row.pct_fem_informal).toFixed(2) + '%';
+      document.getElementById('val-fhh').textContent = Number(row.pct_fhh).toFixed(2) + '%';
+
+      document.getElementById('val-top-sector-name').textContent = `${row.top_sektor_nama} [KBLI ${row.top_sektor_kode}]`;
+      document.getElementById('val-top-sector-macro').textContent = `Kelompok Utama: ${row.top_sektor_makro} (${Number(row.top_sektor_makro_pct).toFixed(2)}%)`;
+      document.getElementById('val-top-sector-pct').textContent = Number(row.top_sektor_pct).toFixed(2) + '%';
+
+      document.getElementById('val-sec-agri').textContent = Number(row.pct_fem_sec_agri).toFixed(2) + '%';
+      document.getElementById('val-sec-ind').textContent = Number(row.pct_fem_sec_ind).toFixed(2) + '%';
+      document.getElementById('val-sec-serv').textContent = Number(row.pct_fem_sec_serv).toFixed(2) + '%';
+
+      // Top 5 KBLI bars
+      const sectorList = KBLI_MAP.map(s => ({
+        label: s.label,
+        icon: s.icon,
+        val: Number(row[s.key] || 0)
+      })).sort((a, b) => b.val - a.val).slice(0, 5);
+
+      const barsContainer = document.getElementById('top-sectors-bars');
+      barsContainer.innerHTML = sectorList.map((s, idx) => `
+        <div>
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="flex items-center gap-1.5 font-medium text-slate-700">
+              <i data-lucide="${s.icon}" class="w-3.5 h-3.5 text-teal-600"></i>
+              <span>${idx + 1}. ${s.label}</span>
+            </span>
+            <span class="font-bold text-slate-900">${s.val.toFixed(2)}%</span>
+          </div>
+          <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div class="bg-teal-600 h-1.5 rounded-full" style="width: ${Math.min(100, s.val)}%"></div>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function bootstrap() {
+      lucide.createIcons();
+      initMap();
+
+      allData = await window.loadWomenData('./data_kabkot_women_2025.csv');
+      allData.forEach(d => { dataById[Number(d.id_kabkot)] = d; });
+
+      top1Region = allData.find(d => d.rank_z === 1) || allData[0];
+      if (top1Region) {
+        selectedDistrictId = top1Region.id_kabkot;
+        document.getElementById('kpi-top-name').textContent = top1Region.nama_kab;
+        document.getElementById('kpi-top-score').innerHTML = `Z-Score Index: <span class="font-bold text-rose-700">${formatZ(top1Region.z_score_index)}</span>`;
+      }
+
+      const avgTpak = allData.reduce((acc, cur) => acc + Number(cur.wlfpr || 0), 0) / allData.length;
+      document.getElementById('kpi-avg-tpak').textContent = avgTpak.toFixed(2) + '%';
+
+      populateFilters();
+      applyFilters();
+
+      try {
+        const res = await fetch('./mapIndonesia514-under25MB.geojson');
+        if (!res.ok) throw new Error('Gagal memuat GeoJSON');
+        const geoData = await res.json();
+        geojsonLayer = L.geoJSON(geoData, {
+          style: styleFeature,
+          onEachFeature: onEachFeature
+        }).addTo(map);
+      } catch (err) {
+        console.error('Error loading GeoJSON:', err);
+        document.getElementById('loading-banner').innerHTML = '<span class="text-red-700 font-semibold">Pastikan file mapIndonesia514-under25MB.geojson berada di direktori utama repository.</span>';
+        return;
+      }
+
+      document.getElementById('loading-banner').classList.add('hidden');
+    }
+
+    window.addEventListener('DOMContentLoaded', bootstrap);
+  </script>
+</body>
+</html>
